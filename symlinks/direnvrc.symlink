@@ -99,3 +99,93 @@ layout_python-venv() {
     fi
     PATH_add "$VIRTUAL_ENV/bin"
 }
+
+# Function: layout_anaconda
+# Description: Create/activate a conda env using a specific mise-managed
+#   Anaconda/Miniconda distribution.
+#
+# For a conda environment backed by a mise python install:
+# example of .envrc file
+#   export VIRTUAL_ENV=./env
+#   layout anaconda anaconda3-2026.07-1 python=3.10.14
+#
+# The first argument is the distribution name from `mise ls python`
+# (installs/python/<dist>), NOT a python executable. The optional second
+# argument is the python spec handed to `conda create`, e.g. python=3.10.14.
+# If the first argument is a python spec, the currently active mise python
+# distribution is used.
+#
+# If VIRTUAL_ENV is unset, .direnv/conda-env is used.
+#
+# Parameters:
+#   $1 - mise python distribution name (optional) e.g. anaconda3-2026.07-1
+#   $2 - python version spec for a new env (optional) e.g. python=3.10.14
+# Returns: None
+layout_anaconda() {
+  local dist=""
+  local python_version="python=3.13"
+
+  unset PYTHONHOME
+
+  # The first argument is a distribution name unless it is a python spec.
+  if [[ -n ${1:-} && ${1#python} == "$1" ]]; then
+    dist="$1"
+    shift
+  fi
+  [[ -n ${1:-} ]] && python_version="$1"
+
+  # Resolve the distribution's install root via mise, falling back to the
+  # mise data dir so this still works when `mise` is not on PATH.
+  local root
+  if [[ -n $dist ]]; then
+    root=$(mise where "python@${dist}" 2>/dev/null)
+  else
+    root=$(mise where python 2>/dev/null)
+  fi
+  if [[ -z $root ]]; then
+    root="${MISE_DATA_DIR:-$HOME/.local/share/mise}/installs/python/${dist}"
+  fi
+  if [[ ! -x $root/bin/conda ]]; then
+    log_error "no conda found for mise python '${dist:-<active>}' (looked in '${root}')"
+    return 1
+  fi
+
+  # Use this distribution's conda, regardless of which `conda` is on PATH.
+  export CONDA_EXE="$root/bin/conda"
+  eval "$("$CONDA_EXE" shell.bash hook)"
+
+  local env_path
+  if [[ -n $VIRTUAL_ENV ]]; then
+    env_path=$(_abs_path "$VIRTUAL_ENV")
+  else
+    env_path=$PWD/.direnv/conda-env
+  fi
+  export VIRTUAL_ENV="$env_path"
+
+  if [[ ! -d $env_path ]]; then
+    if [[ -f environment.yml ]]; then
+      log_status "no conda env found; creating $env_path from environment.yml"
+      "$CONDA_EXE" env create -f environment.yml -p "$env_path" || {
+        log_error "failed to create conda env from environment.yml"
+        return 1
+      }
+    else
+      log_status "no conda env found; creating $env_path ($python_version)"
+      "$CONDA_EXE" create -y -p "$env_path" "$python_version" || {
+        log_error "failed to create conda env $env_path"
+        return 1
+      }
+    fi
+  fi
+
+  conda activate "$env_path"
+}
+
+# Function: layout_anaconda3-2026.07-1
+# Description: Convenience alias enabling the short form
+#   layout anaconda3-2026.07-1 [python=X.Y.Z]
+# for the Anaconda distribution currently pinned in ~/.config/mise/config.toml.
+# Update (or duplicate) this when the mise python distribution is upgraded.
+layout_anaconda3-2026.07-1() {
+  layout_anaconda anaconda3-2026.07-1 "$@"
+}
