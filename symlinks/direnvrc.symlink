@@ -81,6 +81,20 @@ layout_python-venv() {
     local python=${1:-python3}
     [[ $# -gt 0 ]] && shift
     unset PYTHONHOME
+
+    # Fail fast with actionable context instead of a raw "command not found"
+    # when the argument is a conda/mise distribution name, not an executable.
+    if ! command -v "$python" >/dev/null 2>&1; then
+        if [[ $python == *anaconda* || $python == *miniconda* || $python == *mamba* ]]; then
+            log_error "layout python-venv: '$python' looks like a conda distribution, not a python executable."
+            log_error "For a conda env use: layout anaconda $python"
+            log_error "For a venv use:      layout python-venv \"\$(mise where python@$python)/bin/python\""
+        else
+            log_error "layout python-venv: python executable '$python' not found"
+        fi
+        return 1
+    fi
+
     if [[ -n $VIRTUAL_ENV ]]; then
         VIRTUAL_ENV=$(_abs_path "${VIRTUAL_ENV}")
     else
@@ -93,9 +107,14 @@ layout_python-venv() {
         VIRTUAL_ENV=$PWD/.direnv/python-venv-$python_version
     fi
     export VIRTUAL_ENV
-    if [[ ! -d $VIRTUAL_ENV ]]; then
-        log_status "no venv found; creating $VIRTUAL_ENV"
-        "$python" -m venv "$VIRTUAL_ENV"
+    # Check for the interpreter, not just the directory: a failed `venv`
+    # run can leave a half-populated dir that a bare -d test would accept.
+    if [[ ! -x $VIRTUAL_ENV/bin/python ]]; then
+        log_status "no working venv found; creating $VIRTUAL_ENV"
+        if ! "$python" -m venv "$VIRTUAL_ENV"; then
+            log_error "failed to create venv with '$python' at $VIRTUAL_ENV"
+            return 1
+        fi
     fi
     PATH_add "$VIRTUAL_ENV/bin"
 }
@@ -163,10 +182,18 @@ layout_anaconda() {
   export VIRTUAL_ENV="$env_path"
 
   if [[ ! -d $env_path ]]; then
+    # Prefer environment.yml in the cwd, then next to the env dir
+    # (e.g. VIRTUAL_ENV=./v4/env -> ./v4/environment.yml).
+    local env_file=""
     if [[ -f environment.yml ]]; then
-      log_status "no conda env found; creating $env_path from environment.yml"
-      "$CONDA_EXE" env create -f environment.yml -p "$env_path" || {
-        log_error "failed to create conda env from environment.yml"
+      env_file=environment.yml
+    elif [[ -f "$(dirname "$env_path")/environment.yml" ]]; then
+      env_file="$(dirname "$env_path")/environment.yml"
+    fi
+    if [[ -n $env_file ]]; then
+      log_status "no conda env found; creating $env_path from $env_file"
+      "$CONDA_EXE" env create -f "$env_file" -p "$env_path" || {
+        log_error "failed to create conda env from $env_file"
         return 1
       }
     else
