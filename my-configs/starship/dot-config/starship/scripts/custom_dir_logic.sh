@@ -2,8 +2,14 @@
 
 # 1. Configuration
 TRUNCATE_LEVEL=4  # Depth at which we start showing ~/../folder
-GIT_OUT=$(starship module custom.git_status)
-PY_OUT=$(starship module python)
+
+# Cheap predicates for the segments rendered after this one (no nested starship)
+HAS_GIT=0
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 && HAS_GIT=1
+
+HAS_PY=0
+[[ -n "$VIRTUAL_ENV" ]] && HAS_PY=1
+for d in .venv venv env; do [[ -d "$d" ]] && HAS_PY=1; done
 
 
 # 2. Get current path and count depth
@@ -20,7 +26,7 @@ elif [[ "$FULL_PATH" == "$HOME/"* ]] && [ "$DEPTH" -ge "$TRUNCATE_LEVEL" ]; then
     # Case: Inside Home and Deep enough to truncate
     # Shows ~/../current_folder
     DISPLAY_PATH="~/../$(basename "$FULL_PATH")"
-    if [[ -n "$GIT_OUT" || -n "$PY_OUT" ]]; then
+    if (( HAS_GIT || HAS_PY )); then
       SYMBOL=""
     else
       SYMBOL=""
@@ -32,13 +38,13 @@ else
     
     # Decide symbol based on depth
       if [ "$DEPTH" -le 2 ]; then
-        if [[ -n "$GIT_OUT" && -n "$PY_OUT" ]]; then
+        if (( HAS_GIT && HAS_PY )); then
           SYMBOL=""
         else
           SYMBOL=""
         fi
       else
-        if [[ -n "$GIT_OUT" || -n "$PY_OUT" ]]; then
+        if (( HAS_GIT || HAS_PY )); then
           SYMBOL=""
         else
           SYMBOL=""

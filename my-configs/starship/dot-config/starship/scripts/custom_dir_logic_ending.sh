@@ -13,20 +13,26 @@ RESET="\033[0m"
 MOVE_LEFT="\033[1D"
 
 # --- 2. Data Acquisition ---
-# Capture module output; --path . ensures accuracy within scripts
-GIT_OUT=$(starship module custom.git_status)
-PY_OUT=$(starship module python)
-GIT_STATUS=$(git status --porcelain 2>/dev/null)
+# Cheap predicates for the segments rendered before this one (no nested starship)
+HAS_GIT=0
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 && HAS_GIT=1
+
+HAS_PY=0
+[[ -n "$VIRTUAL_ENV" ]] && HAS_PY=1
+for d in .venv venv env; do [[ -d "$d" ]] && HAS_PY=1; done
+
+GIT_STATUS=""
+(( HAS_GIT )) && GIT_STATUS=$(git status --porcelain 2>/dev/null)
 
 # --- 3. Logic: Priority Selection ---
-if [[ -n "$GIT_OUT" && -n "$PY_OUT" ]]; then
+if (( HAS_GIT && HAS_PY )); then
     # Git Repo + Python Environment
     if [[ -n "$GIT_STATUS" ]]; then
       CURRENT_BG=$COLOR_GREEN
     else
       CURRENT_BG=$COLOR_GREEN
     fi
-elif [[ -n "$GIT_OUT" ]]; then
+elif (( HAS_GIT )); then
     SYMBOL_MAIN=""
     if [[ -n "$GIT_STATUS" ]]; then
       CURRENT_BG=$COLOR_YELLOW
@@ -34,7 +40,7 @@ elif [[ -n "$GIT_OUT" ]]; then
       CURRENT_BG=$COLOR_GREEN_DARK
     fi
     # Git Repo only
-elif [[ -n "$PY_OUT" ]]; then
+elif (( HAS_PY )); then
       CURRENT_BG=$COLOR_GREEN
 else
     # Default (Blue)

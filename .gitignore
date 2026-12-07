@@ -8,3 +8,4 @@ symlinks/zshAlias.symlink
 .ctags
 ctags
 /.kilo/
+.zcompdump*
